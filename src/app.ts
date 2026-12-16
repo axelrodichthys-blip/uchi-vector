@@ -50,6 +50,7 @@ export function startApp(root: HTMLElement) {
   root.append(menubar, toolbarEl, h('div', { class: 'main' }, left, h('div', { class: 'center' }, tabbar, canvasWrap), right), status, dropHint);
 
   const tools = new Tools(ed, stage);
+  try { const v = localStorage.getItem('uv-freehand-smooth'); if (v !== null && isFinite(+v)) ed.freehandSmooth = Math.max(0, Math.min(100, +v)); } catch { /* storage unavailable */ }
   let preview: Shape[] | null = null;
   const setPreview = (s: Shape[] | null) => { preview = s; ed.emit('doc'); };
 
@@ -75,7 +76,7 @@ export function startApp(root: HTMLElement) {
   };
 
   const toolbar = new Toolbar(ed, toolbarEl, actions);
-  const inspector = new Inspector(ed, right, { stitch: actions.stitch, offset: actions.offset, titleNote: actions.titleNote, scaleCheck: actions.scaleCheck, partLabel: actions.partLabel });
+  const inspector = new Inspector(ed, right, { freehandSmooth: (v) => { try { localStorage.setItem('uv-freehand-smooth', String(v)); } catch { /* private mode */ } tools.refitLastFreehand(); }, stitch: actions.stitch, offset: actions.offset, titleNote: actions.titleNote, scaleCheck: actions.scaleCheck, partLabel: actions.partLabel });
   const panel = new LeftPanel(ed, left);
 
   // ---------------------------------------------------------------- menus

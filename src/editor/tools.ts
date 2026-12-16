@@ -8,7 +8,7 @@ import {
 } from '../model/shapes';
 import { FONT_FAMILY, syncTextBox, textSizeMm } from '../model/text';
 import type { DimShape, PathNode, PathShape, Shape, Style, TextShape } from '../model/types';
-import { simplifyPoints } from '../core/paperbridge';
+import { fitFreehand, stabilize } from '../core/freehand';
 import type { Editor } from './editor';
 import { hitTest, marqueeHits, hitSubpaths } from './hit';
 import { frameHandles, snapSvg, SEL } from './render';
@@ -40,6 +40,8 @@ export class Tools {
   tempHand = false;
   textEdit: { id: string; el: HTMLTextAreaElement; isNew: boolean } | null = null;
   lastStyle: Style = defaultStyle();
+  /** The stroke drawn last, kept so a new stabiliser setting can be tried on it right away. */
+  private lastFreehand: { id: string; raw: Vec[]; zoom: number } | null = null;
   hideIds = new Set<string>();
   private down: { x: number; y: number; t: number } | null = null;
 
@@ -323,9 +325,10 @@ export class Tools {
       case 'create': this.createUp(e, d); break;
       case 'freehand': {
         if (d.pts.length > 2) {
-          const sub = simplifyPoints(d.pts, 2.5 / ed.view.zoom, false);
+          const sub = fitFreehand(d.pts, ed.freehandSmooth, ed.view.zoom);
           const pth = makePath([sub], { ...this.lastStyle, fill: null });
           ed.insert([pth]); ed.commit();
+          this.lastFreehand = { id: pth.id, raw: d.pts, zoom: ed.view.zoom };
         }
         break;
       }
@@ -726,6 +729,19 @@ export class Tools {
   }
 
   // =========================== overlay ===========================
+  /**
+   * Fit the stroke drawn last again with the current stabiliser setting, if it is still
+   * the only thing selected and has not been edited. Returns true when it was redrawn.
+   */
+  refitLastFreehand(): boolean {
+    const ed = this.ed, lf = this.lastFreehand;
+    if (!lf || ed.selection.length !== 1 || ed.selection[0] !== lf.id) return false;
+    const s = ed.shape(lf.id);
+    if (!s || s.type !== 'path' || s.subpaths.length !== 1) return false;
+    ed.updateSelected((x) => { if (x.type === 'path') x.subpaths = [fitFreehand(lf.raw, ed.freehandSmooth, lf.zoom)]; });
+    return true;
+  }
+
   overlay(): string {
     const ed = this.ed; const d = this.drag; const out: string[] = [];
     if (d?.kind === 'marquee') {
@@ -734,7 +750,7 @@ export class Tools {
     }
     if (d?.kind === 'zoombox') out.push(`<rect class="marquee" x="${Math.min(d.start.x, d.cur.x)}" y="${Math.min(d.start.y, d.cur.y)}" width="${Math.abs(d.cur.x - d.start.x)}" height="${Math.abs(d.cur.y - d.start.y)}"/>`);
     if (d?.kind === 'knife') { const a = ed.toScreen(d.start), b = ed.toScreen(d.cur); out.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#e5484d" stroke-width="1.5" stroke-dasharray="5 3"/>`); }
-    if (d?.kind === 'freehand') out.push(`<polyline fill="none" stroke="${SEL}" stroke-width="1.5" points="${d.pts.map((q) => { const s = ed.toScreen(q); return `${s.x},${s.y}`; }).join(' ')}"/>`);
+    if (d?.kind === 'freehand') out.push(`<polyline fill="none" stroke="${SEL}" stroke-width="1.5" points="${stabilize(d.pts, ed.freehandSmooth).map((q) => { const s = ed.toScreen(q); return `${s.x},${s.y}`; }).join(' ')}"/>`);
     if (this.pen && this.penHover && !d) {
       const s = ed.shape(this.pen.id) as PathShape | null;
       const sub = s?.subpaths[this.pen.si];

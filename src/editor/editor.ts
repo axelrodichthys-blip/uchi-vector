@@ -1,5 +1,6 @@
 // Central editor state: document, selection, view, history and commands.
 import { History } from '../model/history';
+import { FREEHAND_SMOOTH_DEFAULT } from '../core/freehand';
 import { locate, newDoc, newLayer, newPage, normalizeDoc } from '../model/doc';
 import {
   add, apply, boxCenter, inv, mul, rotate, scale, translate, type Box, type Mat, type Vec,
@@ -44,6 +45,8 @@ export class Editor {
   dirty = false;
   /** scale corner radii / stroke width when resizing */
   scaleStroke = false;
+  /** Freehand stabiliser (手ブレ補正), 0–100. A personal preference, shared by all tabs. */
+  freehandSmooth = FREEHAND_SMOOTH_DEFAULT;
   private listeners: Listener[] = [];
   private pending = new Set<string>();
   private raf = 0;

@@ -8,7 +8,7 @@ import { formatLen, PAGE_PRESETS, UNIT_LABEL } from '../model/units';
 import { colorField, h, iconButton, numField, select, type NumField } from './dom';
 import { I } from './icons';
 
-export interface InspectorHooks { stitch: () => void; offset: () => void; titleNote: () => void; scaleCheck: () => void; partLabel: () => void }
+export interface InspectorHooks { freehandSmooth: (v: number) => void; stitch: () => void; offset: () => void; titleNote: () => void; scaleCheck: () => void; partLabel: () => void }
 
 export class Inspector {
   private sig = '';
@@ -29,7 +29,7 @@ export class Inspector {
   private signature() {
     const ed = this.ed;
     const sel = ed.selectedShapes();
-    return [this.docId(ed.doc), ed.pageIndex, ed.tool === 'subselect' ? 'sub' : '', ed.selectedNodes().length > 0 ? 'n' + ed.selectedNodes().length : '', ...sel.map((s) => s.id + s.type), ed.doc.pages.length, ed.unit].join('|');
+    return [this.docId(ed.doc), ed.pageIndex, ed.tool === 'subselect' ? 'sub' : ed.tool === 'freehand' ? 'fh' : '', ed.selectedNodes().length > 0 ? 'n' + ed.selectedNodes().length : '', ...sel.map((s) => s.id + s.type), ed.doc.pages.length, ed.unit].join('|');
   }
 
   refresh(force = false) {
@@ -41,6 +41,7 @@ export class Inspector {
     if (focused && this.host.contains(focused) && !force) { this.updaters.forEach((u) => u()); }
     this.host.innerHTML = '';
     const sel = this.ed.selectedShapes();
+    if (this.ed.tool === 'freehand') this.buildFreehand();
     if (!sel.length) this.buildDocument(); else this.buildSelection(sel);
     this.updaters.forEach((u) => u());
   }
@@ -118,6 +119,24 @@ export class Inspector {
         h('button', { class: 'btn sm', onclick: () => this.hooks.scaleCheck() }, 'スケール確認')),
       h('div', { class: 'ihint' }, 'パーツ名と寸法は、パーツを選ぶと「レザー」欄に出ます。'));
     this.host.append(h('div', { class: 'ihint' }, 'ヒント: 数値欄には「75mm」「7cm+2」「(120-6)/2」のような式を入力できます。矢印キーで増減（Shift で 10 倍）。'));
+  }
+
+  // ---------- freehand tool ----------
+  private buildFreehand() {
+    const ed = this.ed;
+    const range = h('input', { type: 'range', min: '0', max: '100', step: '1', class: 'irange', title: '手ブレ補正' }) as HTMLInputElement;
+    const num = this.num('', () => ed.freehandSmooth, (v) => set(v), { min: 0, max: 100, step: 5 });
+    const set = (v: number) => {
+      v = Math.round(Math.max(0, Math.min(100, v)));
+      ed.freehandSmooth = v; range.value = String(v); num.set(v);
+      this.hooks.freehandSmooth(v);
+    };
+    range.value = String(ed.freehandSmooth);
+    range.addEventListener('input', () => set(+range.value));
+    range.addEventListener('keydown', (e) => e.stopPropagation());
+    this.section('フリーハンドの手ブレ補正',
+      this.row('強さ', range, num.el),
+      h('div', { class: 'ihint' }, '0 で補正なし、大きいほど線がなめらかになります（ペン先が少し遅れてついてきます）。描いた直後に値を変えると、その線にも反映されます。'));
   }
 
   // ---------- selection ----------
