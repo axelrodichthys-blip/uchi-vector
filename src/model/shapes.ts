@@ -21,7 +21,7 @@ export function uid(prefix = 's'): string {
 
 export function defaultStyle(over: Partial<Style> = {}): Style {
   return {
-    fill: null, fillOpacity: 1, stroke: '#000000', strokeWidth: 0.25, strokeOpacity: 1, dash: [],
+    fill: null, fillOpacity: 1, stroke: '#000000', strokeWidth: 0.5 * 25.4 / 72 /* 0.5pt */, strokeOpacity: 1, dash: [],
     cap: 'butt', join: 'miter', opacity: 1, fillRule: 'nonzero', ...over,
   };
 }

@@ -276,7 +276,10 @@ export class Inspector {
     // border
     const bon = h('input', { type: 'checkbox' }) as HTMLInputElement;
     const bcol = colorField(st().stroke ?? '#000000', (v) => apply((s) => { s.stroke = v; }), (v) => apply((s) => { s.stroke = v; }, false));
-    const bw = this.len('', () => st().strokeWidth, (v) => apply((s) => { s.strokeWidth = Math.max(0, v); }), { min: 0, title: '線幅' });
+    // stroke width is shown in pt (as in Gravit / Corel Vector) whatever the document unit; stored in mm
+    const PT = 25.4 / 72;
+    const bw = this.num('', () => Math.round((st().strokeWidth / PT) * 1000) / 1000, (v) => apply((s) => { s.strokeWidth = Math.max(0, v) * PT; }), { min: 0, step: 0.25, suffix: 'pt' });
+    bw.input.title = '線幅（pt）';
     bon.onchange = () => apply((s) => { s.stroke = bon.checked ? (bcol.value || '#000000') : null; });
     this.updaters.push(() => { bon.checked = !!st().stroke; if (st().stroke) bcol.value = st().stroke!; });
     const presets: [string, string][] = [['', '実線'], ['1 1', '点線 1-1'], ['2 1', '破線 2-1'], ['3 2', '破線 3-2'], ['4 2', '破線 4-2'], ['5 3', '破線 5-3'], ['6 2 1 2', '一点鎖線'], ['custom', 'カスタム…']];

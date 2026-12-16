@@ -115,7 +115,7 @@ export function makeStitches(src: Shape, o: StitchOptions, lineStyle?: Partial<S
   const pitches: number[] = [];
   if (!guide.length) return { shapes, count, actualPitch: pitches };
   if (o.line) {
-    const st = defaultStyle({ strokeWidth: 0.2, dash: o.dashed ? [o.pitch * 0.6, o.pitch * 0.4] : [], ...lineStyle });
+    const st = defaultStyle({ strokeWidth: 0.5 * 25.4 / 72, dash: o.dashed ? [o.pitch * 0.6, o.pitch * 0.4] : [], ...lineStyle });
     const p = makePath(guide, st); p.name = 'ステッチライン'; shapes.push(p);
   }
   if (o.holes !== 'none') {
