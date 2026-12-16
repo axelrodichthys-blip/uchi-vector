@@ -17,10 +17,19 @@ export class Inspector {
 
   constructor(private ed: Editor, private host: HTMLElement, private hooks: InspectorHooks) {}
 
+  // Each open document (tab) gets its own id, so switching tabs rebuilds the panel.
+  private docIds = new WeakMap<object, number>();
+  private nextDocId = 1;
+  private docId(d: object) {
+    let id = this.docIds.get(d);
+    if (id === undefined) { id = this.nextDocId++; this.docIds.set(d, id); }
+    return id;
+  }
+
   private signature() {
     const ed = this.ed;
     const sel = ed.selectedShapes();
-    return [ed.pageIndex, ed.tool === 'subselect' ? 'sub' : '', ed.selectedNodes().length > 0 ? 'n' + ed.selectedNodes().length : '', ...sel.map((s) => s.id + s.type), ed.doc.pages.length, ed.unit].join('|');
+    return [this.docId(ed.doc), ed.pageIndex, ed.tool === 'subselect' ? 'sub' : '', ed.selectedNodes().length > 0 ? 'n' + ed.selectedNodes().length : '', ...sel.map((s) => s.id + s.type), ed.doc.pages.length, ed.unit].join('|');
   }
 
   refresh(force = false) {

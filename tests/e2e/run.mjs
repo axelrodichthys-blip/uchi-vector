@@ -105,6 +105,23 @@ try {
   const t1 = await page.evaluate(() => window.uv.page.layers[0].children.length);
   check(t1 >= 6 && (await page.evaluate(() => window.uv.tabIndex)) === 0, `back on the first tab with its shapes (${t1})`);
   await page.screenshot({ path: `${OUT}/05-tabs.png` });
+  // each tab keeps its own document settings, view and selection
+  await page.keyboard.press('Escape'); await stage.click({ position: { x: 5, y: 5 } });
+  const inspectorName = () => page.$eval('aside.right input.itext', (el) => el.value);
+  const n1 = await inspectorName();
+  await page.evaluate(() => { window.uv.switchTab(1); });
+  await page.waitForTimeout(100);
+  await page.fill('aside.right input.itext', 'タブ2の型紙'); await page.keyboard.press('Enter');
+  await page.evaluate(() => { const u = window.uv; u.doc.settings.showRulers = false; u.doc.settings.unit = 'cm'; u.view.zoom *= 2; u.emit('doc', 'view'); });
+  await page.waitForTimeout(100);
+  const z2 = await page.evaluate(() => window.uv.view.zoom);
+  await page.evaluate(() => window.uv.switchTab(0)); await page.waitForTimeout(100);
+  const back1 = { name: await inspectorName(), rulers: await page.$eval('.canvaswrap', (el) => !el.classList.contains('norulers')), unit: await page.evaluate(() => window.uv.unit), zoom: await page.evaluate(() => window.uv.view.zoom) };
+  await page.evaluate(() => window.uv.switchTab(1)); await page.waitForTimeout(100);
+  const back2 = { name: await inspectorName(), rulers: await page.$eval('.canvaswrap', (el) => !el.classList.contains('norulers')), unit: await page.evaluate(() => window.uv.unit), zoom: await page.evaluate(() => window.uv.view.zoom) };
+  check(back1.name === n1 && back1.rulers && back1.unit === 'mm' && back1.zoom !== z2, `tab 1 keeps its own name/rulers/unit/zoom (${JSON.stringify(back1)})`);
+  check(back2.name === 'タブ2の型紙' && !back2.rulers && back2.unit === 'cm' && back2.zoom === z2, `tab 2 keeps its own name/rulers/unit/zoom (${JSON.stringify(back2)})`);
+  await page.evaluate(() => window.uv.switchTab(0)); await page.waitForTimeout(100);
   // reload: autosave restore
   await page.waitForTimeout(1200);
   await page.reload(); await page.waitForTimeout(1200);

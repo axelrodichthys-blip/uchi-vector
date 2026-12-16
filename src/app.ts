@@ -242,6 +242,7 @@ export function startApp(root: HTMLElement) {
   let saveTimer = 0;
   ed.on((what) => {
     const all = what.has('doc') || what.has('page');
+    if (what.has('tabs')) layout(); // rulers may be shown in one tab and hidden in another
     if (all || what.has('view')) { drawDoc(); tools.repositionTextEditor(); }
     drawOverlay();
     if (all || what.has('view') || what.has('rulers')) { if (st().showRulers) rulers.draw(cursorScreen); }
