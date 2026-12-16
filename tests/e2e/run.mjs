@@ -1,0 +1,102 @@
+// Smoke test: builds nothing; serves dist/ with vite preview and drives the editor in Chromium.
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+
+const OUT = process.env.UV_SHOTS || 'test-results';
+mkdirSync(OUT, { recursive: true });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4179', '--strictPort'], { stdio: 'pipe' });
+await new Promise((r) => { server.stdout.on('data', (d) => { if (String(d).includes('4179')) r(); }); setTimeout(r, 5000); });
+const browser = await chromium.launch();
+const errors = [];
+let ok = true;
+const check = (cond, msg) => { if (!cond) { ok = false; console.error('FAIL:', msg); } else console.log('ok:', msg); };
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('http://localhost:4179/');
+  await page.waitForSelector('.stage');
+  await page.waitForTimeout(800);
+  const stage = await page.$('.stage');
+  const box = await stage.boundingBox();
+  const at = (x, y) => ({ x: box.x + x, y: box.y + y });
+  // rectangle
+  await page.keyboard.press('r');
+  let a = at(200, 200), b = at(420, 360);
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 8 }); await page.mouse.up();
+  let n = await page.evaluate(() => window.uv.page.layers[0].children.length);
+  check(n === 1, 'rectangle created by drag');
+  // set width through inspector
+  const w = page.locator('aside.right .num', { hasText: 'W' }).first().locator('input');
+  await w.click(); await w.fill('80mm'); await w.press('Enter');
+  const rw = await page.evaluate(() => window.uv.page.layers[0].children[0].w);
+  check(Math.abs(rw - 80) < 1e-6, `width set to 80mm via inspector (got ${rw})`);
+  const wexpr = page.locator('aside.right .num', { hasText: 'H' }).first().locator('input');
+  await wexpr.click(); await wexpr.fill('(120-6)/2'); await wexpr.press('Enter'); await wexpr.press('Escape');
+  const rh = await page.evaluate(() => window.uv.page.layers[0].children[0].h);
+  check(Math.abs(rh - 57) < 1e-6, `height via expression (got ${rh})`);
+  // ellipse + pen path
+  await page.keyboard.press('e');
+  a = at(600, 250); b = at(700, 330);
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up();
+  await page.keyboard.press('p');
+  for (const [x, y] of [[250, 450], [400, 470], [450, 560]]) { const q = at(x, y); await page.mouse.click(q.x, q.y); }
+  await page.keyboard.press('Enter');
+  n = await page.evaluate(() => window.uv.page.layers[0].children.length);
+  check(n === 3, `3 shapes after ellipse + pen (got ${n})`);
+  // undo/redo
+  const nodes = () => page.evaluate(() => { const p = window.uv.page.layers[0].children.find((s) => s.type === 'path'); return p ? p.subpaths[0].nodes.length : 0; });
+  const before = await nodes();
+  await page.keyboard.press('Control+z');
+  const after = await nodes();
+  check(before === 3 && after === 2, `undo removes last pen node (${before} -> ${after})`);
+  await page.keyboard.press('Control+Shift+z');
+  // select rect and stitch
+  await page.keyboard.press('v');
+  const c = at(300, 200); await page.mouse.click(c.x, c.y);
+  const sel = await page.evaluate(() => window.uv.selection.length);
+  check(sel === 1, 'click selects');
+  await page.screenshot({ path: `${OUT}/01-editor.png` });
+  await page.evaluate(() => document.querySelector('.isec .btn.accent').click());
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/02-stitch-dialog.png` });
+  await page.click('.modal .btn.primary');
+  n = await page.evaluate(() => window.uv.page.layers[0].children.length);
+  check(n >= 4, `stitches created (${n} shapes)`);
+  // dimension
+  await page.keyboard.press('m');
+  a = at(200, 620); b = at(420, 620);
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up();
+  // text
+  await page.keyboard.press('t');
+  const tp = at(600, 450); await page.mouse.click(tp.x, tp.y);
+  await page.waitForSelector('.text-editor');
+  await page.keyboard.type('Keycase 型紙');
+  await page.keyboard.press('Escape');
+  const texts = await page.evaluate(() => window.uv.page.layers[0].children.filter((s) => s.type === 'text').map((s) => s.text));
+  check(texts.includes('Keycase 型紙'), 'text typed');
+  await page.keyboard.press('Control+Shift+a');
+  await page.screenshot({ path: `${OUT}/03-shapes.png` });
+  // menus
+  await page.click('.mbtn:has-text("変更")');
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT}/04-menu.png` });
+  await page.keyboard.press('Escape');
+  // export PDF
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => { document.querySelector('.btn.export').click(); }).then(() => page.click('.modal .btn.primary'))]);
+  const path = `${OUT}/export.pdf`;
+  await dl.saveAs(path);
+  check(true, `PDF downloaded (${dl.suggestedFilename()})`);
+  // reload: autosave restore
+  await page.waitForTimeout(1200);
+  await page.reload(); await page.waitForTimeout(1200);
+  n = await page.evaluate(() => window.uv.page.layers[0].children.length);
+  check(n >= 5, `autosave restored (${n} shapes)`);
+} catch (e) { ok = false; console.error(e); }
+check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+await browser.close();
+server.kill();
+process.exit(ok ? 0 : 1);
