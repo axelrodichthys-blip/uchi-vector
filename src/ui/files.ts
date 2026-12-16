@@ -12,7 +12,24 @@ import { toast } from './dom';
 
 export const NATIVE_EXT = '.uvec';
 
+// Inside a sandboxed host (e.g. a published Claude artifact) plain downloads are blocked;
+// use the host's downloads capability when it is offered.
+let hostDownloads: any = null;
+try {
+  const c = (window as any).claude;
+  if (c && typeof c.use === 'function') c.use('downloads').then((d: any) => { hostDownloads = d; }).catch(() => {});
+} catch { /* not in a host */ }
+const HOST_EXT = /\.(pdf|svg|png|json|txt)$/i;
+export const inHost = () => !!hostDownloads;
+
 function download(data: BlobPart, name: string, type: string) {
+  if (hostDownloads) {
+    if (!HOST_EXT.test(name)) { toast(`この画面では ${name.split('.').pop()?.toUpperCase()} を保存できません。PDF / SVG で書き出してください`, 5000); return; }
+    hostDownloads.save({ filename: name, data: new Blob([data], { type }) }).catch((e: any) => {
+      if (e?.code !== 'declined') toast('保存できませんでした: ' + (e?.message ?? e?.code ?? e), 5000);
+    });
+    return;
+  }
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -24,14 +41,15 @@ export async function saveDoc(ed: Editor, saveAs = false) {
   const json = JSON.stringify(ed.doc);
   const w = window as any;
   try {
-    if (w.showSaveFilePicker) {
+    if (hostDownloads) download(json, safeName(ed.doc.name) + NATIVE_EXT + '.json', 'application/json');
+    else if (w.showSaveFilePicker) {
       if (!ed.fileHandle || saveAs) {
         ed.fileHandle = await w.showSaveFilePicker({ suggestedName: safeName(ed.doc.name) + NATIVE_EXT, types: [{ description: 'uchi-vector 型紙', accept: { 'application/json': [NATIVE_EXT] } }] });
       }
       const ws = await ed.fileHandle.createWritable(); await ws.write(json); await ws.close();
     } else download(json, safeName(ed.doc.name) + NATIVE_EXT, 'application/json');
     ed.dirty = false; ed.emit('doc');
-    toast('保存しました');
+    if (!hostDownloads) toast('保存しました');
   } catch (e: any) { if (e?.name !== 'AbortError') toast('保存できませんでした: ' + e.message); }
 }
 

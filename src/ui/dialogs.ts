@@ -18,6 +18,17 @@ export function modal(title: string, body: HTMLElement, buttons: { label: string
   return close;
 }
 
+/** Promise-based confirm (window.confirm is blocked in sandboxed frames). */
+export function ask(message: string, ok = 'OK'): Promise<boolean> {
+  return new Promise((resolve) => {
+    let answered = false;
+    modal('確認', h('div', { class: 'dask' }, message), [
+      { label: 'キャンセル', onClick: () => {} },
+      { label: ok, primary: true, onClick: () => { answered = true; resolve(true); } },
+    ], () => { if (!answered) resolve(false); });
+  });
+}
+
 const row = (label: string, ...ctrl: (HTMLElement | string)[]) => h('div', { class: 'drow' }, h('span', { class: 'dlabel' }, label), h('div', { class: 'dctrl' }, ...ctrl));
 
 export function exportDialog(ed: Editor) {

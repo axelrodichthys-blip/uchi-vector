@@ -4,6 +4,7 @@ import { shapeTypeLabel } from '../model/shapes';
 import type { Layer, Shape } from '../model/types';
 import { h, iconButton } from './dom';
 import { I } from './icons';
+import { ask } from './dialogs';
 
 export class LeftPanel {
   private pagesEl = h('div', { class: 'plist' });
@@ -18,7 +19,7 @@ export class LeftPanel {
         h('span', { class: 'phead-btns' },
           iconButton(I.copy, 'ページを複製', () => ed.duplicatePage()),
           iconButton(I.plus, 'ページを追加', () => ed.addPage()),
-          iconButton(I.trash, 'ページを削除', () => { if (ed.doc.pages.length > 1 && confirm(`「${ed.page.name}」を削除しますか？`)) ed.deletePage(); }))),
+          iconButton(I.trash, 'ページを削除', async () => { if (ed.doc.pages.length > 1 && await ask(`「${ed.page.name}」を削除しますか？`, '削除')) ed.deletePage(); }))),
       this.pagesEl,
       h('div', { class: 'phead' }, h('span', {}, 'レイヤー'),
         h('span', { class: 'phead-btns' },

@@ -13,7 +13,7 @@ import { Inspector } from './ui/inspector';
 import { LeftPanel } from './ui/panels';
 import { Rulers } from './ui/rulers';
 import { contextMenu, MenuBar, Toolbar, type Menu, type MenuEntry } from './ui/toolbar';
-import { aboutDialog, exportDialog, offsetDialog, shortcutsDialog, simplifyDialog, stitchDialog } from './ui/dialogs';
+import { aboutDialog, ask, exportDialog, offsetDialog, shortcutsDialog, simplifyDialog, stitchDialog } from './ui/dialogs';
 import { autosave, exportDoc, importFile, loadAutosave, NATIVE_EXT, openFile, pickFiles, placeImage, printDoc, saveDoc } from './ui/files';
 import { I } from './ui/icons';
 
@@ -62,7 +62,7 @@ export function startApp(root: HTMLElement) {
     quickPdf: () => exportDoc(ed, { format: 'pdf', pages: 'all', dpi: 300, textAsPaths: true, selectionOnly: false }),
     stitch: () => stitchDialog(ed, setPreview),
     offset: () => offsetDialog(ed),
-    newDoc: () => { if (ed.dirty && !confirm('保存していない変更があります。新規作成しますか？（自動保存は上書きされます）')) return; ed.newDocument(); },
+    newDoc: async () => { if (ed.dirty && !(await ask('保存していない変更があります。新規作成しますか？（自動保存は上書きされます）', '新規作成'))) return; ed.newDocument(); },
   };
 
   const toolbar = new Toolbar(ed, toolbarEl, actions);
