@@ -26,6 +26,10 @@ export function primToSvg(p: Prim): string {
   switch (p.kind) {
     case 'path': return `<path d="${pathData(p.subs)}" ${styleAttrs(p.style)}/>`;
     case 'image':
+      if (p.crop) {
+        const [u0, v0, u1, v1] = p.crop, fw = p.w / (u1 - u0), fh = p.h / (v1 - v0);
+        return `<g transform="matrix(${p.M.map(n).join(' ')})"${p.opacity < 1 ? ` opacity="${p.opacity}"` : ''}><svg width="${n(p.w)}" height="${n(p.h)}" viewBox="0 0 ${n(p.w)} ${n(p.h)}" preserveAspectRatio="none" overflow="hidden"><image href="${esc(p.href)}" x="${n(-u0 * fw)}" y="${n(-v0 * fh)}" width="${n(fw)}" height="${n(fh)}" preserveAspectRatio="none"/></svg></g>`;
+      }
       return `<image href="${esc(p.href)}" width="${n(p.w)}" height="${n(p.h)}" preserveAspectRatio="none" transform="matrix(${p.M.map(n).join(' ')})"${p.opacity < 1 ? ` opacity="${p.opacity}"` : ''}/>`;
     case 'text': {
       const spans = p.lines.map((l) => `<tspan x="${n(l.x)}" y="${n(l.baseline)}">${esc(l.text) || ' '}</tspan>`).join('');

@@ -61,6 +61,28 @@ function pathFromData(data: ArrayLike<number>): SubPath[] {
   return subs.filter((s) => s.nodes.length > 1 || s.closed);
 }
 
+/** pdf.js decoded image -> PNG data URL (browser only). */
+function imageToDataUrl(img: any): string | null {
+  if (typeof document === 'undefined') return null;
+  const w = img.width, h = img.height;
+  if (!w || !h) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d')!;
+  if (img.bitmap) g.drawImage(img.bitmap, 0, 0);
+  else if (img.data) {
+    const out = g.createImageData(w, h), d = img.data as Uint8ClampedArray, o = out.data;
+    if (img.kind === 3 || d.length === w * h * 4) o.set(d.subarray(0, o.length));
+    else if (img.kind === 2 || d.length === w * h * 3) for (let i = 0, j = 0; i < w * h; i++, j += 3) { o[i * 4] = d[j]; o[i * 4 + 1] = d[j + 1]; o[i * 4 + 2] = d[j + 2]; o[i * 4 + 3] = 255; }
+    else {
+      // 1 bit per pixel, rows padded to bytes
+      const rb = Math.ceil(w / 8);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = (d[y * rb + (x >> 3)] >> (7 - (x & 7))) & 1 ? 255 : 0; const k = (y * w + x) * 4; o[k] = o[k + 1] = o[k + 2] = v; o[k + 3] = 255; }
+    }
+    g.putImageData(out, 0, 0);
+  } else return null;
+  return c.toDataURL('image/png');
+}
+
 export async function pdfToPages(bytes: Uint8Array, opts: { text?: boolean } = {}): Promise<Page[]> {
   const lib = await pdfjs();
   const OPS = lib.OPS as any;
@@ -72,13 +94,15 @@ export async function pdfToPages(bytes: Uint8Array, opts: { text?: boolean } = {
     const base: Mat = mul([MM, 0, 0, MM, 0, 0], vp.transform as Mat);
     const ops = await page.getOperatorList();
     const shapes: Shape[] = [];
-    type GS = { ctm: Mat; lw: number; dash: number[]; cap: Style['cap']; join: Style['join']; stroke: string | null; fill: string | null };
-    let gs: GS = { ctm: [1, 0, 0, 1, 0, 0], lw: 1, dash: [], cap: 'butt', join: 'miter', stroke: '#000000', fill: '#000000' };
+    type GS = { clip: { x0: number; y0: number; x1: number; y1: number } | null; ctm: Mat; lw: number; dash: number[]; cap: Style['cap']; join: Style['join']; stroke: string | null; fill: string | null };
+    let gs: GS = { clip: null, ctm: [1, 0, 0, 1, 0, 0], lw: 1, dash: [], cap: 'butt', join: 'miter', stroke: '#000000', fill: '#000000' };
     const stack: GS[] = [];
+    let pendingClip = false;
     for (let i = 0; i < ops.fnArray.length; i++) {
       const fn = ops.fnArray[i], args = ops.argsArray[i] as any[];
       switch (fn) {
         case OPS.save: stack.push({ ...gs, dash: [...gs.dash] }); break;
+        case OPS.clip: case OPS.eoClip: pendingClip = true; break;
         case OPS.restore: gs = stack.pop() ?? gs; break;
         case OPS.transform: gs.ctm = mul(gs.ctm, args as Mat); break;
         case OPS.setLineWidth: gs.lw = args[0]; break;
@@ -95,9 +119,48 @@ export async function pdfToPages(bytes: Uint8Array, opts: { text?: boolean } = {
           }
           break;
         }
+        case OPS.paintImageXObject: case OPS.paintInlineImageXObject: {
+          const M = mul(base, gs.ctm);
+          const getObj = (id: string) => new Promise<any>((res) => {
+            const store = id.startsWith('g_') ? page.commonObjs : page.objs;
+            try { store.get(id, res); } catch { res(null); }
+            setTimeout(() => res(null), 3000);
+          });
+          const img = fn === OPS.paintImageXObject ? await getObj(args[0]) : args[0];
+          const href = img ? imageToDataUrl(img) : null;
+          if (!href) break;
+          const tl = apply(M, { x: 0, y: 1 }), tr = apply(M, { x: 1, y: 1 }), bl = apply(M, { x: 0, y: 0 }), c = apply(M, { x: 0.5, y: 0.5 });
+          const w = Math.hypot(tr.x - tl.x, tr.y - tl.y), h = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+          if (w < 1e-3 || h < 1e-3) break;
+          const rot = (Math.atan2(tr.y - tl.y, tr.x - tl.x) * 180) / Math.PI;
+          const cross = (tr.x - tl.x) * (bl.y - tl.y) - (tr.y - tl.y) * (bl.x - tl.x);
+          let x = c.x - w / 2, y = c.y - h / 2, ww = w, hh = h;
+          let crop: [number, number, number, number] | undefined;
+          const cl = gs.clip;
+          if (cl && Math.abs(rot) < 0.01 && cross > 0) {
+            const nx0 = Math.max(x, cl.x0), ny0 = Math.max(y, cl.y0), nx1 = Math.min(x + w, cl.x1), ny1 = Math.min(y + h, cl.y1);
+            if (nx1 <= nx0 || ny1 <= ny0) break; // fully clipped away
+            if (nx0 > x + 1e-6 || ny0 > y + 1e-6 || nx1 < x + w - 1e-6 || ny1 < y + h - 1e-6) {
+              crop = [(nx0 - x) / w, (ny0 - y) / h, (nx1 - x) / w, (ny1 - y) / h];
+              x = nx0; y = ny0; ww = nx1 - nx0; hh = ny1 - ny0;
+            }
+          }
+          shapes.push({ id: uid(), type: 'image', href, x, y, w: ww, h: hh, rot, crop, flip: cross < 0 ? true : undefined, style: defaultStyle({ fill: null, stroke: null, strokeWidth: 0 }) } as Shape);
+          break;
+        }
         case OPS.constructPath: {
           const paint = args[0];
           const data = Array.isArray(args[1]) ? args[1][0] : args[1];
+          if (pendingClip && data) {
+            // remember the clip as a world-space box (enough for cropping images)
+            pendingClip = false;
+            const cs = transformSubpaths(pathFromData(data), mul(base, gs.ctm));
+            const xs = cs.flatMap((q) => q.nodes.map((n) => n.x)), ys = cs.flatMap((q) => q.nodes.map((n) => n.y));
+            if (xs.length) {
+              const b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+              gs.clip = gs.clip ? { x0: Math.max(b.x0, gs.clip.x0), y0: Math.max(b.y0, gs.clip.y0), x1: Math.min(b.x1, gs.clip.x1), y1: Math.min(b.y1, gs.clip.y1) } : b;
+            }
+          }
           if (!data || paint === OPS.endPath) break;
           const doStroke = [OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(paint);
           const doFill = [OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke].includes(paint);
@@ -120,7 +183,7 @@ export async function pdfToPages(bytes: Uint8Array, opts: { text?: boolean } = {
     if (opts.text !== false) {
       const tc = await page.getTextContent();
       for (const it of tc.items as any[]) {
-        const str: string = it.str; if (!str || !str.trim()) continue;
+        const str: string = String(it.str ?? '').replace(/[\u0000-\u001f\u007f-\u00a0\u2000-\u200f\u202f\u205f\ue000-\uf8ff\ufeff\ufffd]/g, ' '); if (!str.trim()) continue;
         const t = it.transform as Mat;
         const sizePt = Math.hypot(t[2], t[3]);
         const p = apply(base, { x: t[4], y: t[5] });

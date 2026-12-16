@@ -1,7 +1,7 @@
 // Importer for Gravit Designer / Corel Vector native files (.gvdesign).
 // The format is gzip-compressed JSON. Coordinates are in points (1/72 in); path anchors are
 // base64 encoded little-endian float32 pairs, followed by key/value pairs: '#' id, 'h' in-handle, 'H' out-handle.
-import { apply, mul, type Mat } from '../model/geom';
+import { apply, inv, mul, type Mat } from '../model/geom';
 import { defaultSettings, newLayer } from '../model/doc';
 import { boxMatrix } from '../model/box';
 import { defaultStyle, uid, transformSubpaths, KAPPA, node } from '../model/shapes';
@@ -116,6 +116,27 @@ function unitRect(radius: number, sx: number, sy: number): SubPath {
   };
 }
 
+/** Closed polygon with optional rounded corners (radius r per vertex, local units). */
+function roundedPoly(pts: { x: number; y: number; r: number }[]): SubPath {
+  const nodes: PathNode[] = [];
+  const N = pts.length;
+  for (let i = 0; i < N; i++) {
+    const p = pts[i], a = pts[(i - 1 + N) % N], b = pts[(i + 1) % N];
+    if (!(p.r > 1e-9)) { nodes.push({ x: p.x, y: p.y, ix: p.x, iy: p.y, ox: p.x, oy: p.y, mode: 'corner' }); continue; }
+    const ua = { x: a.x - p.x, y: a.y - p.y }, ub = { x: b.x - p.x, y: b.y - p.y };
+    const la = Math.hypot(ua.x, ua.y), lb = Math.hypot(ub.x, ub.y);
+    ua.x /= la; ua.y /= la; ub.x /= lb; ub.y /= lb;
+    const theta = Math.acos(Math.max(-1, Math.min(1, ua.x * ub.x + ua.y * ub.y)));
+    const t = Math.min(p.r / Math.tan(theta / 2), la / 2, lb / 2);
+    const sweep = Math.PI - theta;
+    const h = (4 / 3) * Math.tan(sweep / 4) * (t * Math.tan(theta / 2));
+    const s = { x: p.x + ua.x * t, y: p.y + ua.y * t }, e = { x: p.x + ub.x * t, y: p.y + ub.y * t };
+    nodes.push({ x: s.x, y: s.y, ix: s.x, iy: s.y, ox: s.x - ua.x * h, oy: s.y - ua.y * h, mode: 'corner' });
+    nodes.push({ x: e.x, y: e.y, ix: e.x - ub.x * h, iy: e.y - ub.y * h, ox: e.x, oy: e.y, mode: 'corner' });
+  }
+  return { closed: true, nodes };
+}
+
 function convert(o: J, ctx: Ctx, out: Shape[]) {
   const t = o?.['@'];
   if (!t) return;
@@ -139,6 +160,28 @@ function convert(o: J, ctx: Ctx, out: Shape[]) {
       }
       // holes (letters, vectorised borders) render correctly with even-odd regardless of winding
       if (subs.length) push({ id: uid(), type: 'path', subpaths: subs, style: { ...styleOf(o, ctx, 'shape'), fillRule: 'evenodd' } });
+      break;
+    }
+    case 'polygon': {
+      // star/polygon: outer points at angle oa, inner points at ia (radians), radii or/ir, optional corner radii ocr/icr
+      if (typeof o.or !== 'number') break;
+      const n = Math.max(3, Math.round(o.pts ?? 6));
+      const cx = o.cx ?? 0, cy = o.cy ?? 0, oa = o.oa ?? 0, ia = o.ia ?? oa + Math.PI / n;
+      const ir = typeof o.ir === 'number' ? o.ir : o.or * Math.cos(Math.PI / n);
+      const pts: { x: number; y: number; r: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const a1 = oa + (i * 2 * Math.PI) / n, a2 = ia + (i * 2 * Math.PI) / n;
+        pts.push({ x: cx + o.or * Math.cos(a1), y: cy + o.or * Math.sin(a1), r: o.ocr ?? 0 });
+        pts.push({ x: cx + ir * Math.cos(a2), y: cy + ir * Math.sin(a2), r: o.icr ?? 0 });
+      }
+      // drop inner points lying on the straight edge (plain polygon) so nodes stay clean
+      const clean = pts.filter((q, i) => {
+        if (i % 2 === 0) return true;
+        const a = pts[i - 1], b = pts[(i + 1) % pts.length];
+        const cross = (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+        return Math.abs(cross) / (Math.hypot(b.x - a.x, b.y - a.y) || 1) > 1e-6 * o.or;
+      });
+      push({ id: uid(), type: 'path', subpaths: transformSubpaths([roundedPoly(clean)], M), style: styleOf(o, ctx, 'shape') });
       break;
     }
     case 'ellipse': {
@@ -206,16 +249,26 @@ function convert(o: J, ctx: Ctx, out: Shape[]) {
       const key = String(o.url ?? '').replace(/^dictionary:\/\//, '');
       let href = ctx.images.get(key) ?? (/^(data:|https?:)/.test(o.url ?? '') ? o.url : null);
       if (!href) { ctx.missing.add('画像（埋め込みデータなし）'); break; }
-      if (href.startsWith('data:;')) {
+      if (href.startsWith('data:') && !/^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/.test(href)) {
         const b = href.slice(href.indexOf(',') + 1, href.indexOf(',') + 8);
         const mime = b.startsWith('iVBOR') ? 'image/png' : b.startsWith('/9j/') ? 'image/jpeg' : b.startsWith('R0lG') ? 'image/gif' : b.startsWith('UklG') ? 'image/webp' : 'image/png';
-        href = 'data:' + mime + href.slice(5);
+        href = 'data:' + mime + href.slice(href.indexOf(';'));
       }
       const pw = o.pw ?? o.iw ?? 1, ph = o.ph ?? o.ih ?? 1;
       const d = decompose(M);
       const w = Math.abs(d.sx) * pw, h = Math.abs(d.sy) * ph;
       const c = apply(M, { x: pw / 2, y: ph / 2 });
-      push({ id: uid(), type: 'image', href, x: c.x - w / 2, y: c.y - h / 2, w, h, rot: d.rot, flip: d.sy < 0 ? true : undefined, style: { ...defaultStyle(), fill: null, stroke: null, strokeWidth: 0 } } as Shape);
+      // the image itself is placed by itrf (iw x ih); the frame (trf, pw x ph) crops it
+      let crop: [number, number, number, number] | undefined;
+      if (Array.isArray(o.itrf) && o.iw && o.ih) {
+        const I = inv(trfOf({ trf: o.itrf })), F = trfOf(o);
+        const R = mul(I, F); // frame space -> image pixel space
+        const q = [apply(R, { x: 0, y: 0 }), apply(R, { x: pw, y: ph })];
+        const u0 = Math.min(q[0].x, q[1].x) / o.iw, u1 = Math.max(q[0].x, q[1].x) / o.iw;
+        const v0 = Math.min(q[0].y, q[1].y) / o.ih, v1 = Math.max(q[0].y, q[1].y) / o.ih;
+        if (Math.abs(R[1]) < 1e-6 && Math.abs(R[2]) < 1e-6 && (u0 > 1e-4 || v0 > 1e-4 || u1 < 1 - 1e-4 || v1 < 1 - 1e-4) && u1 > u0 && v1 > v0) crop = [u0, v0, u1, v1];
+      }
+      push({ id: uid(), type: 'image', href, x: c.x - w / 2, y: c.y - h / 2, w, h, rot: d.rot, flip: d.sy < 0 ? true : undefined, crop, style: { ...defaultStyle(), fill: null, stroke: null, strokeWidth: 0 } } as Shape);
       break;
     }
     default: {

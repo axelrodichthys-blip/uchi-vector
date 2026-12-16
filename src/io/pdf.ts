@@ -77,6 +77,18 @@ function drawPrim(page: PDFPage, p: Prim, base: Mat, font: PDFFont | null, image
   } else if (p.kind === 'image') {
     const img = images.get(p.href);
     if (!img) return;
+    if (p.crop) {
+      // clip to the frame, then draw the whole image positioned so the crop window fills it
+      const [u0, v0, u1, v1] = p.crop, fw = p.w / (u1 - u0), fh = p.h / (v1 - v0);
+      const F = mul(base, p.M);
+      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...F),
+        moveTo(0, 0), lineTo(p.w, 0), lineTo(p.w, p.h), lineTo(0, p.h), closePath(),
+        PDFOperator.of(PDFOperatorNames.ClipNonZero), PDFOperator.of(PDFOperatorNames.EndPath),
+        concatTransformationMatrix(fw, 0, 0, -fh, -u0 * fw, -v0 * fh + fh));
+      page.drawImage(img, { x: 0, y: 0, width: 1, height: 1, opacity: p.opacity });
+      page.pushOperators(popGraphicsState());
+      return;
+    }
     const M = mul(base, mul(p.M, [p.w, 0, 0, -p.h, 0, p.h]));
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...M));
     page.drawImage(img, { x: 0, y: 0, width: 1, height: 1, opacity: p.opacity });

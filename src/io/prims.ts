@@ -7,7 +7,7 @@ import type { Page, Shape, Style, SubPath } from '../model/types';
 export type Prim =
   | { kind: 'path'; subs: SubPath[]; style: Style }
   | { kind: 'text'; lines: { text: string; x: number; baseline: number }[]; M: Mat; size: number; style: Style; source: Shape }
-  | { kind: 'image'; href: string; M: Mat; w: number; h: number; opacity: number };
+  | { kind: 'image'; href: string; M: Mat; w: number; h: number; opacity: number; crop?: [number, number, number, number] };
 
 export interface PrimOptions { textAsPaths?: boolean; selection?: Set<string> }
 
@@ -24,7 +24,7 @@ export function shapePrims(s: Shape, opts: PrimOptions = {}, out: Prim[] = []): 
       }
       break;
     }
-    case 'image': out.push({ kind: 'image', href: s.href, M: boxMatrix(s), w: s.w, h: s.h, opacity: s.style.opacity }); break;
+    case 'image': out.push({ kind: 'image', href: s.href, M: boxMatrix(s), w: s.w, h: s.h, opacity: s.style.opacity, crop: s.crop }); break;
     case 'dim': {
       const g = dimGeometry(s);
       const st = s.style;

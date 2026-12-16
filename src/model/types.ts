@@ -53,7 +53,11 @@ export interface TextShape extends BoxBase {
   align: 'left' | 'center' | 'right';
   lineHeight: number;           // multiple of font size
 }
-export interface ImageShape extends BoxBase { type: 'image'; href: string }
+export interface ImageShape extends BoxBase {
+  type: 'image'; href: string;
+  /** visible part of the image as fractions [u0, v0, u1, v1]; the box shows only this part */
+  crop?: [number, number, number, number];
+}
 export interface PathShape extends ShapeBase { type: 'path'; subpaths: SubPath[] }
 export interface DimShape extends ShapeBase {
   type: 'dim';
