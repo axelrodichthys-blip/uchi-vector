@@ -106,7 +106,9 @@ export interface DocSettings {
   nudge: number;                // mm
   precision: number;            // decimals shown in inspector
   outline: boolean;             // outline (wireframe) view
+  noteLang?: NoteLang;          // language of inserted pattern notes (default Japanese)
 }
+export type NoteLang = 'ja' | 'en';
 
 export interface Doc {
   format: 'uchi-vector';

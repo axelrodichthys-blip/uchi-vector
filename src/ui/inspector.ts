@@ -3,7 +3,7 @@ import type { Editor } from '../editor/editor';
 import { apply, type Vec } from '../model/geom';
 import { isBox, shapeTypeLabel, dimValue } from '../model/shapes';
 import { syncTextBox } from '../model/text';
-import type { CornerType, Shape, Style, Unit } from '../model/types';
+import type { CornerType, NoteLang, Shape, Style, Unit } from '../model/types';
 import { formatLen, PAGE_PRESETS, UNIT_LABEL } from '../model/units';
 import { colorField, h, iconButton, numField, select, type NumField } from './dom';
 import { I } from './icons';
@@ -110,7 +110,10 @@ export class Inspector {
     const scaleChk = h('input', { type: 'checkbox' }) as HTMLInputElement; scaleChk.checked = ed.scaleStroke; scaleChk.onchange = () => (ed.scaleStroke = scaleChk.checked);
     this.section('編集', this.row('矢印キー移動量', nud.el), this.row('表示桁数', prec.el),
       this.row('', h('label', { class: 'chk' }, scaleChk, ' 拡大縮小で線幅も変える')));
+    const langSel = select<NoteLang>([['ja', '日本語'], ['en', 'English（英語）']], st.noteLang ?? 'ja', (v) => { st.noteLang = v; ed.commit(); });
+    this.updaters.push(() => { langSel.value = st.noteLang ?? 'ja'; });
     this.section('型紙の注記',
+      this.row('言語', langSel),
       this.row('', h('button', { class: 'btn sm', onclick: () => this.hooks.titleNote() }, 'タイトル・印刷の注意…'),
         h('button', { class: 'btn sm', onclick: () => this.hooks.scaleCheck() }, 'スケール確認')),
       h('div', { class: 'ihint' }, 'パーツ名と寸法は、パーツを選ぶと「レザー」欄に出ます。'));

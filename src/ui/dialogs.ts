@@ -1,12 +1,12 @@
 // Modal dialogs: export, stitch, offset, simplify, keyboard shortcuts, about.
 import type { Editor } from '../editor/editor';
-import type { Shape } from '../model/types';
+import type { NoteLang, Shape } from '../model/types';
 import { defaultStitch, makeStitches, type HoleKind, type StitchOptions } from '../core/leather';
 import { exportDoc, type ExportOptions } from './files';
 import { h, numField, select, toast } from './dom';
 import { formatLen } from '../model/units';
 import { boundsOf } from '../model/shapes';
-import { DEFAULT_PRINT_NOTE, nextPartNumber, partLabel, scaleCheck, titleBlock } from '../core/annotations';
+import { formatMm, nextPartNumber, NOTE_TEXT, partLabel, scaleCheck, titleBlock } from '../core/annotations';
 
 export function modal(title: string, body: HTMLElement, buttons: { label: string; primary?: boolean; onClick: () => void | boolean }[], onClose?: () => void) {
   const close = () => { wrap.remove(); document.removeEventListener('keydown', key, true); onClose?.(); };
@@ -130,21 +130,38 @@ const textInput = (value: string, width = '320px') => {
   return el;
 };
 
+const LANGS: [NoteLang, string][] = [['ja', '日本語'], ['en', 'English（英語）']];
+const noteLang = (ed: Editor): NoteLang => ed.doc.settings.noteLang ?? 'ja';
+/** Remember the chosen language in the document, so later notes use it too. */
+function setNoteLang(ed: Editor, lang: NoteLang) {
+  if (noteLang(ed) !== lang) { ed.doc.settings.noteLang = lang; ed.emit('selection'); }
+}
+/** Replace a field's text with the other language's default, unless the user has typed their own. */
+function swapDefault(input: HTMLInputElement, from: string, to: string) {
+  if (input.value === from) input.value = to;
+}
+
 /** Title and printing note at the top-left of the page. */
 export function titleNoteDialog(ed: Editor) {
-  const title = textInput(ed.doc.name ? `${ed.doc.name}` : '型紙');
-  const note = textInput(DEFAULT_PRINT_NOTE, '420px');
-  const ok = () => { ed.insert(titleBlock(ed.page, title.value, note.value)); ed.commit(); };
-  modal('タイトルと印刷の注意を入れる', h('div', {}, row('タイトル', title), row('注意書き', note),
+  let lang = noteLang(ed);
+  const defTitle = (l: NoteLang) => ed.doc.name && !/^無題の型紙/.test(ed.doc.name) ? ed.doc.name : NOTE_TEXT[l].title;
+  const title = textInput(defTitle(lang));
+  const note = textInput(NOTE_TEXT[lang].printNote, '420px');
+  const langSel = select(LANGS, lang, (v) => {
+    swapDefault(title, defTitle(lang), defTitle(v)); swapDefault(note, NOTE_TEXT[lang].printNote, NOTE_TEXT[v].printNote); lang = v;
+  });
+  const ok = () => { setNoteLang(ed, lang); ed.insert(titleBlock(ed.page, title.value, note.value)); ed.commit(); };
+  modal('タイトルと印刷の注意を入れる', h('div', {}, row('言語', langSel), row('タイトル', title), row('注意書き', note),
     h('div', { class: 'dnote' }, 'ページの左上に入ります。入れた後はドラッグで移動、文字はダブルクリックで直せます。注意書きを空にするとタイトルだけになります。')),
   [{ label: 'キャンセル', onClick: () => {} }, { label: '入れる', primary: true, onClick: ok }]);
   setTimeout(() => { title.focus(); title.select(); }, 0);
 }
 
-/** 10mm square and 50mm ruler at the bottom-left of the page. */
+/** 10mm square and 50mm ruler at the bottom-left of the page, in the document's note language. */
 export function insertScaleCheck(ed: Editor) {
-  ed.insert(scaleCheck(ed.page)); ed.commit();
-  toast('ページの左下にスケール確認を入れました');
+  const lang = noteLang(ed);
+  ed.insert(scaleCheck(ed.page, lang)); ed.commit();
+  toast(`ページの左下にスケール確認（${lang === 'en' ? '英語' : '日本語'}）を入れました`);
 }
 
 /** Part name and outer size, centred in the selected part. */
@@ -152,10 +169,16 @@ export function partLabelDialog(ed: Editor) {
   const sel = ed.selectedShapes();
   const b = boundsOf(sel);
   if (!sel.length || !b) { toast('名前と寸法を入れるパーツを選択してください'); return; }
-  const name = textInput(`パーツ${nextPartNumber(ed.page)}`, '200px');
-  const size = `横 ${Math.round(b.w * 10) / 10}mm × 縦 ${Math.round(b.h * 10) / 10}mm`;
-  const ok = () => { ed.insert(partLabel(b, name.value || 'パーツ'), true, sel[sel.length - 1].id); ed.commit(); };
-  modal('パーツ名と寸法を入れる', h('div', {}, row('パーツ名', name), row('寸法', size),
+  let lang = noteLang(ed);
+  const n = nextPartNumber(ed.page);
+  const defName = (l: NoteLang) => `${NOTE_TEXT[l].part}${n}`;
+  const name = textInput(defName(lang), '200px');
+  const size = h('span', {}, NOTE_TEXT[lang].size(formatMm(b.w), formatMm(b.h)));
+  const langSel = select(LANGS, lang, (v) => {
+    swapDefault(name, defName(lang), defName(v)); lang = v; size.textContent = NOTE_TEXT[v].size(formatMm(b.w), formatMm(b.h));
+  });
+  const ok = () => { setNoteLang(ed, lang); ed.insert(partLabel(b, name.value || defName(lang), lang), true, sel[sel.length - 1].id); ed.commit(); };
+  modal('パーツ名と寸法を入れる', h('div', {}, row('言語', langSel), row('パーツ名', name), row('寸法', size),
     h('div', { class: 'dnote' }, '寸法は選択中のオブジェクト全体の外寸（線の太さを除く）です。パーツの中央に入ります。')),
   [{ label: 'キャンセル', onClick: () => {} }, { label: '入れる', primary: true, onClick: ok }]);
   setTimeout(() => { name.focus(); name.select(); }, 0);

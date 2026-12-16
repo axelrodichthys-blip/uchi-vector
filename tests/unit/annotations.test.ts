@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMm, nextPartNumber, partLabel, scaleCheck, titleBlock } from '../../src/core/annotations';
+import { formatMm, nextPartNumber, NOTE_TEXT, partLabel, scaleCheck, titleBlock } from '../../src/core/annotations';
 import { boundsOf, makeText } from '../../src/model/shapes';
 import { newDoc } from '../../src/model/doc';
 import type { GroupShape, TextShape } from '../../src/model/types';
@@ -21,12 +21,24 @@ describe('pattern notes', () => {
     expect(b.y + b.h / 2).toBeCloseTo(40 + 75.25, 1);
   });
 
+  it('writes the notes in English when asked', () => {
+    const [g] = partLabel({ x: 0, y: 0, w: 108, h: 61.8 }, 'Part 2', 'en') as GroupShape[];
+    expect(texts(g)).toEqual(['Part 2', 'W 108mm × H 61.8mm']);
+    const page = newDoc().pages[0];
+    const sc = texts(scaleCheck(page, 'en')[0] as GroupShape);
+    expect(sc).toEqual(['10mm', '50mm', NOTE_TEXT.en.scaleNote]);
+    expect(sc.join(' ')).not.toMatch(/[ぁ-んァ-ン]/);
+    expect(NOTE_TEXT.en.printNote).not.toMatch(/[ぁ-んァ-ン]/);
+  });
+
   it('numbers parts after the highest existing label', () => {
     const doc = newDoc();
     const page = doc.pages[0];
     expect(nextPartNumber(page)).toBe(1);
     page.layers[0].children.push(makeText(0, 0, 'パーツ1'), makeText(0, 0, 'パーツ3'));
     expect(nextPartNumber(page)).toBe(4);
+    page.layers[0].children.push(makeText(0, 0, 'Part 5'));
+    expect(nextPartNumber(page)).toBe(6);
   });
 
   it('draws a true-size 10mm square and 50mm ruler inside the page', () => {
