@@ -69,13 +69,13 @@ export async function openFile(ed: Editor, file: File) {
   try {
     if (name.endsWith('.gvdesign')) {
       const { doc, skipped } = await readGvdesign(new Uint8Array(await file.arrayBuffer()), fileBase(file.name));
-      ed.fileHandle = null; ed.loadDoc(doc); ed.fitPage();
+      ed.openDocument(doc);
       toast(`Gravit / Corel Vector ファイルを開きました（${doc.pages.length} ページ）` + (skipped.length ? `。読み込めなかった要素: ${skipped.join('、')}` : ''), 5000);
     } else if (name.endsWith('.pdf')) {
       const { pdfToPages } = await import('../io/pdfImport');
       const pages = await pdfToPages(new Uint8Array(await file.arrayBuffer()));
       const doc = newDoc(fileBase(file.name)); doc.pages = pages;
-      ed.fileHandle = null; ed.loadDoc(doc); ed.fitPage();
+      ed.openDocument(doc);
       toast(`PDF を開きました（${pages.length} ページ）。線や文字を編集できます`, 4000);
     } else if (name.endsWith('.svg')) {
       const { svgToShapes } = await import('../io/svgImport');
@@ -83,12 +83,12 @@ export async function openFile(ed: Editor, file: File) {
       const doc = newDoc(fileBase(file.name));
       if (w && h) { doc.pages[0].w = w; doc.pages[0].h = h; }
       doc.pages[0].layers[0].children = shapes;
-      ed.fileHandle = null; ed.loadDoc(doc); ed.fitPage();
+      ed.openDocument(doc);
     } else if (/\.(png|jpe?g|gif|webp)$/.test(name)) {
       await placeImage(ed, file);
     } else {
       const doc = normalizeDoc(JSON.parse(await file.text()));
-      ed.fileHandle = null; ed.loadDoc(doc); ed.fitPage();
+      ed.openDocument(doc);
       toast(`${file.name} を開きました`);
     }
   } catch (e: any) {
@@ -213,17 +213,26 @@ function idb(): Promise<IDBDatabase> {
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
-export async function autosave(doc: Doc) {
+export interface SavedTabs { tabs: { doc: Doc; dirty: boolean }[]; active: number }
+/** Save every open tab. */
+export async function autosave(ed: Editor) {
   try {
+    const data: SavedTabs = { tabs: ed.allTabs().map((t) => ({ doc: t.doc, dirty: t.dirty })), active: ed.tabIndex };
     const db = await idb();
-    await new Promise<void>((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(JSON.stringify(doc), 'autosave'); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+    await new Promise<void>((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(JSON.stringify(data), 'autosave-tabs'); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
   } catch (e) { console.warn('autosave failed', e); }
 }
-export async function loadAutosave(): Promise<Doc | null> {
+export async function loadAutosave(): Promise<SavedTabs | null> {
   try {
     const db = await idb();
-    const raw: string | undefined = await new Promise((res, rej) => { const tx = db.transaction('kv', 'readonly'); const q = tx.objectStore('kv').get('autosave'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-    return raw ? normalizeDoc(JSON.parse(raw)) : null;
+    const get = (key: string): Promise<string | undefined> => new Promise((res, rej) => { const tx = db.transaction('kv', 'readonly'); const q = tx.objectStore('kv').get(key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+    const rawTabs = await get('autosave-tabs');
+    if (rawTabs) {
+      const d = JSON.parse(rawTabs);
+      return { tabs: (d.tabs ?? []).map((t: any) => ({ doc: normalizeDoc(t.doc), dirty: !!t.dirty })), active: d.active ?? 0 };
+    }
+    const raw = await get('autosave'); // single-document format of earlier versions
+    return raw ? { tabs: [{ doc: normalizeDoc(JSON.parse(raw)), dirty: true }], active: 0 } : null;
   } catch { return null; }
 }
 

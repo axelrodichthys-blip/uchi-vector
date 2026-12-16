@@ -46,7 +46,8 @@ export function startApp(root: HTMLElement) {
   const statusL = h('span', { class: 'st-l' }), statusM = h('span', { class: 'st-m' }), statusR = h('span', { class: 'st-r' });
   const status = h('div', { class: 'statusbar' }, statusL, statusM, statusR);
   const dropHint = h('div', { class: 'drophint' }, h('div', {}, 'ここにドロップして開く', h('small', {}, '.gvdesign（Gravit / Corel Vector）・PDF・SVG・画像・.uvec')));
-  root.append(menubar, toolbarEl, h('div', { class: 'main' }, left, canvasWrap, right), status, dropHint);
+  const tabbar = h('div', { class: 'tabbar' });
+  root.append(menubar, toolbarEl, h('div', { class: 'main' }, left, h('div', { class: 'center' }, tabbar, canvasWrap), right), status, dropHint);
 
   const tools = new Tools(ed, stage);
   let preview: Shape[] | null = null;
@@ -55,14 +56,19 @@ export function startApp(root: HTMLElement) {
   const actions = {
     save: () => saveDoc(ed),
     saveAs: () => saveDoc(ed, true),
-    open: async () => { const [f] = await pickFiles(OPEN_ACCEPT); if (f) await openFile(ed, f); },
+    open: async () => { for (const f of await pickFiles(OPEN_ACCEPT, true)) await openFile(ed, f); },
     importF: async () => { for (const f of await pickFiles(OPEN_ACCEPT, true)) await importFile(ed, f); },
     placeImage: async () => { const [f] = await pickFiles('image/*'); if (f) await placeImage(ed, f); },
     exportDlg: () => exportDialog(ed),
     quickPdf: () => exportDoc(ed, { format: 'pdf', pages: 'all', dpi: 300, textAsPaths: true, selectionOnly: false }),
     stitch: () => stitchDialog(ed, setPreview),
     offset: () => offsetDialog(ed),
-    newDoc: async () => { if (ed.dirty && !(await ask('保存していない変更があります。新規作成しますか？（自動保存は上書きされます）', '新規作成'))) return; ed.newDocument(); },
+    newDoc: () => { tools.cancel(); ed.newDocument(); },
+    closeTab: async (i = ed.tabIndex) => {
+      const t = ed.allTabs()[i];
+      if (t.dirty && !(await ask(`「${t.doc.name}」には保存していない変更があります。タブを閉じますか？`, '閉じる'))) return;
+      tools.cancel(); ed.closeTab(i);
+    },
   };
 
   const toolbar = new Toolbar(ed, toolbarEl, actions);
@@ -75,8 +81,8 @@ export function startApp(root: HTMLElement) {
   const toggle = (k: 'showGrid' | 'showRulers' | 'showGuides' | 'snap' | 'outline') => () => { st()[k] = !st()[k]; ed.emit('doc', 'view'); layout(); toolbar.refresh(); };
   const menus: Menu[] = [
     { label: 'ファイル', items: [
-      { label: '新規作成', key: 'Ctrl+Alt+N', action: actions.newDoc },
-      { label: '開く…', key: 'Ctrl+O', action: actions.open },
+      { label: '新規作成（新しいタブ）', key: 'Ctrl+Alt+N', action: actions.newDoc },
+      { label: '開く…（新しいタブ）', key: 'Ctrl+O', action: actions.open },
       { label: '読み込み（現在のページに追加）…', key: 'Ctrl+Shift+I', action: actions.importF },
       { label: '画像を配置…', action: actions.placeImage },
       '-',
@@ -86,6 +92,8 @@ export function startApp(root: HTMLElement) {
       { label: '書き出し…', key: 'Ctrl+Shift+E', action: actions.exportDlg },
       { label: 'PDF をすぐ書き出す（全ページ）', action: actions.quickPdf },
       { label: '印刷…', key: 'Ctrl+P', action: () => printDoc(ed) },
+      '-',
+      { label: 'タブを閉じる', key: 'Alt+W', action: () => actions.closeTab() },
     ] },
     { label: '編集', items: [
       { label: '元に戻す', key: 'Ctrl+Z', action: () => ed.undo(), enabled: () => ed.history.canUndo() },
@@ -194,6 +202,29 @@ export function startApp(root: HTMLElement) {
   }
   const drawOverlay = () => renderOverlay(ed, overlaySvg, tools.overlay(), '');
 
+  let dragTab = -1;
+  function renderTabs() {
+    tabbar.innerHTML = '';
+    ed.allTabs().forEach((t, i) => {
+      const name = t.doc.name || '無題';
+      const tab = h('div', { class: 'tab' + (i === ed.tabIndex ? ' active' : ''), title: name, draggable: 'true' },
+        h('span', { class: 'tab-name' }, name), t.dirty ? h('span', { class: 'tab-dot', title: '未保存の変更あり' }, '●') : null,
+        h('button', { class: 'tab-x', title: 'タブを閉じる', type: 'button' }, '×'));
+      tab.addEventListener('mousedown', (e) => {
+        if (e.button === 1) { e.preventDefault(); actions.closeTab(i); return; }
+        if ((e.target as HTMLElement).classList.contains('tab-x')) return;
+        if (e.button === 0 && i !== ed.tabIndex) { tools.cancel(); ed.switchTab(i); }
+      });
+      tab.querySelector('.tab-x')!.addEventListener('click', (e) => { e.stopPropagation(); actions.closeTab(i); });
+      tab.addEventListener('dragstart', (e) => { dragTab = i; e.dataTransfer?.setData('text/plain', 'tab'); });
+      tab.addEventListener('dragover', (e) => { if (dragTab >= 0) e.preventDefault(); });
+      tab.addEventListener('drop', (e) => { if (dragTab >= 0) { e.preventDefault(); e.stopPropagation(); ed.moveTab(dragTab, i); dragTab = -1; } });
+      tab.addEventListener('dragend', () => { dragTab = -1; });
+      tabbar.append(tab);
+    });
+    tabbar.append(h('button', { class: 'tab-new', title: `新しいタブ (${'Ctrl+Alt+N'})`, type: 'button', onclick: actions.newDoc }, '+'));
+  }
+
   function updateTitle() {
     title.textContent = `${ed.doc.name}${ed.dirty ? ' ●' : ''}`;
     document.title = `${ed.doc.name}${ed.dirty ? ' ●' : ''} — uchi-vector`;
@@ -219,7 +250,8 @@ export function startApp(root: HTMLElement) {
     if (all || what.has('tool') || what.has('history') || what.has('view') || what.has('selection')) toolbar.refresh();
     if (what.has('tool')) stage.style.cursor = tools.cursorFor({ x: -100, y: -100 });
     updateTitle(); updateStatus();
-    if (what.has('history')) { clearTimeout(saveTimer); saveTimer = window.setTimeout(() => autosave(ed.doc), 800); }
+    if (what.has('tabs') || what.has('history') || what.has('page')) renderTabs();
+    if (what.has('history') || what.has('tabs')) { clearTimeout(saveTimer); saveTimer = window.setTimeout(() => autosave(ed), 800); }
   });
 
   // ---------------------------------------------------------------- pointer
@@ -345,6 +377,8 @@ export function startApp(root: HTMLElement) {
       return; // let copy/cut/paste through to the clipboard events
     }
     if (e.key === 'F10' && e.shiftKey) return run(toggle('snap'));
+    if (e.altKey && k === 'w') return run(() => actions.closeTab());
+    if (e.altKey && (e.key === 'PageDown' || e.key === 'PageUp')) return run(() => { tools.cancel(); const n = ed.tabs.length; ed.switchTab((ed.tabIndex + (e.key === 'PageDown' ? 1 : n - 1)) % n); });
     if (e.key === 'Escape') return run(() => { if (!tools.cancel()) { if (ed.tool !== 'pointer' && ed.tool !== 'subselect') ed.setTool('pointer'); else if (ed.nodeSel.size) { ed.nodeSel.clear(); ed.emit('selection'); } else ed.clearSelection(); } ed.emit('overlay'); });
     if (e.key === 'Enter') {
       if (tools.pen) return run(() => tools.finishPen());
@@ -410,15 +444,14 @@ export function startApp(root: HTMLElement) {
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault(); dragDepth = 0; dropHint.classList.remove('show');
     const files = [...e.dataTransfer.files];
-    const blank = !ed.dirty && ed.page.layers.every((l) => !l.children.length) && ed.doc.pages.length === 1;
-    for (const [i, f] of files.entries()) {
-      const isDoc = /\.(uvec|gvdesign|json)$/i.test(f.name);
-      if (i === 0 && (isDoc || (blank && /\.(pdf|svg)$/i.test(f.name)))) await openFile(ed, f);
+    // documents (pattern files, PDF, SVG) open in their own tab; images are placed on the current page
+    for (const f of files) {
+      if (/\.(uvec|gvdesign|json|pdf|svg)$/i.test(f.name)) await openFile(ed, f);
       else await importFile(ed, f);
     }
   });
 
-  window.addEventListener('beforeunload', (e) => { if (ed.dirty) { autosave(ed.doc); e.preventDefault(); } });
+  window.addEventListener('beforeunload', (e) => { autosave(ed); if (ed.allTabs().some((t) => t.dirty)) e.preventDefault(); });
 
   // ---------------------------------------------------------------- start
   new ResizeObserver(() => { layout(); ed.emit('view'); }).observe(stage);
@@ -429,12 +462,15 @@ export function startApp(root: HTMLElement) {
     for (const pg of ed.doc.pages) for (const l of pg.layers) eachShape(l.children, (s) => { if (s.type === 'text') syncTextBox(s); });
     ed.emit('doc');
   });
-  loadAutosave().then((doc) => {
-    if (doc && doc.pages.some((p) => p.layers.some((l) => l.children.length))) {
-      ed.loadDoc(doc); ed.dirty = true;
-      toast('前回の作業内容を復元しました', 3000);
+  loadAutosave().then((saved) => {
+    const tabs = (saved?.tabs ?? []).filter((t) => t.doc.pages.some((p) => p.layers.some((l) => l.children.length)) || t.dirty);
+    if (tabs.length) {
+      tabs.forEach((t) => { ed.openDocument(t.doc); ed.dirty = t.dirty; });
+      ed.switchTab(Math.min(saved!.active, tabs.length - 1));
+      toast(tabs.length > 1 ? `前回の作業内容（${tabs.length} タブ）を復元しました` : '前回の作業内容を復元しました', 3000);
     }
     ed.fitPage();
+    renderTabs();
   }).catch(() => ed.fitPage());
   ed.emit('doc', 'tool', 'selection');
   return ed;

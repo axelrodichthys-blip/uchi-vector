@@ -22,6 +22,12 @@ type Listener = (what: Set<string>) => void;
 
 export interface Frame { M: Mat; w: number; h: number }
 
+/** Everything that belongs to one open document (one tab). */
+export interface TabState {
+  doc: Doc; history: History; pageIndex: number; selection: string[]; activeLayerId: string;
+  view: { zoom: number; panX: number; panY: number }; fileHandle: any; dirty: boolean;
+}
+
 export class Editor {
   doc: Doc = newDoc();
   pageIndex = 0;
@@ -43,9 +49,72 @@ export class Editor {
   private raf = 0;
   status = '';
 
+  /** open documents; the active one lives in the fields above and is written back on switch */
+  tabs: TabState[] = [];
+  tabIndex = 0;
+
   constructor() {
     this.activeLayerId = this.page.layers[0].id;
     this.history.reset(this.serialize());
+    this.tabs = [this.captureTab()];
+  }
+
+  // ---------------- tabs ----------------
+  private captureTab(): TabState {
+    return { doc: this.doc, history: this.history, pageIndex: this.pageIndex, selection: [...this.selection], activeLayerId: this.activeLayerId, view: { ...this.view }, fileHandle: this.fileHandle, dirty: this.dirty };
+  }
+  private applyTab(t: TabState) {
+    this.doc = t.doc; this.history = t.history; this.pageIndex = t.pageIndex; this.selection = [...t.selection];
+    this.activeLayerId = t.activeLayerId; this.view = { ...t.view }; this.fileHandle = t.fileHandle; this.dirty = t.dirty;
+    this.nodeSel.clear(); this.hoverId = null;
+    this.validateSelection();
+    this.emit('doc', 'selection', 'page', 'history', 'view', 'tabs');
+  }
+  /** Current state of every tab (the active one refreshed). */
+  allTabs(): TabState[] { this.tabs[this.tabIndex] = this.captureTab(); return this.tabs; }
+  /** True for an untouched empty document, which can be replaced by an opened file. */
+  isBlank() {
+    return !this.dirty && !this.fileHandle && this.doc.pages.length === 1 && this.doc.pages[0].layers.every((l) => !l.children.length) && !this.history.canUndo();
+  }
+  switchTab(i: number) {
+    if (i === this.tabIndex || i < 0 || i >= this.tabs.length) return;
+    this.tabs[this.tabIndex] = this.captureTab();
+    this.tabIndex = i;
+    this.applyTab(this.tabs[i]);
+  }
+  /** Open a document in a new tab (or in the current tab when it is blank). */
+  openDocument(doc: Doc, fileHandle: any = null) {
+    if (!this.isBlank()) {
+      this.tabs[this.tabIndex] = this.captureTab();
+      this.history = new History();
+      this.tabs.push(this.captureTab());
+      this.tabIndex = this.tabs.length - 1;
+    }
+    this.fileHandle = fileHandle;
+    this.loadDoc(doc);
+    this.tabs[this.tabIndex] = this.captureTab();
+    this.fitPage();
+    this.emit('tabs');
+  }
+  closeTab(i: number) {
+    if (i < 0 || i >= this.tabs.length) return;
+    this.tabs[this.tabIndex] = this.captureTab();
+    this.tabs.splice(i, 1);
+    if (!this.tabs.length) {
+      this.history = new History(); this.fileHandle = null; this.loadDoc(newDoc());
+      this.tabs = [this.captureTab()]; this.tabIndex = 0; this.fitPage(); this.emit('tabs'); return;
+    }
+    if (i < this.tabIndex) this.tabIndex--;
+    this.tabIndex = Math.min(this.tabIndex, this.tabs.length - 1);
+    this.applyTab(this.tabs[this.tabIndex]);
+  }
+  moveTab(from: number, to: number) {
+    if (from === to || to < 0 || to >= this.tabs.length) return;
+    this.tabs[this.tabIndex] = this.captureTab();
+    const active = this.tabs[this.tabIndex];
+    const [t] = this.tabs.splice(from, 1); this.tabs.splice(to, 0, t);
+    this.tabIndex = this.tabs.indexOf(active);
+    this.emit('tabs');
   }
 
   get page(): Page { return this.doc.pages[Math.min(this.pageIndex, this.doc.pages.length - 1)]; }
@@ -93,7 +162,15 @@ export class Editor {
     this.dirty = false;
     this.emit('doc', 'selection', 'page', 'history');
   }
-  newDocument() { this.fileHandle = null; this.loadDoc(newDoc()); this.fitPage(); }
+  /** New empty document in a new tab. */
+  newDocument() {
+    this.tabs[this.tabIndex] = this.captureTab();
+    this.history = new History(); this.fileHandle = null;
+    this.tabs.push(this.captureTab()); this.tabIndex = this.tabs.length - 1;
+    this.loadDoc(newDoc(`無題の型紙 ${this.tabs.length}`));
+    this.tabs[this.tabIndex] = this.captureTab();
+    this.fitPage(); this.emit('tabs');
+  }
 
   validateSelection() {
     this.selection = this.selection.filter((id) => !!locate(this.page, id));

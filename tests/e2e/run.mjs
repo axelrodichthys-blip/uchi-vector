@@ -90,11 +90,27 @@ try {
   const path = `${OUT}/export.pdf`;
   await dl.saveAs(path);
   check(true, `PDF downloaded (${dl.suggestedFilename()})`);
+  // tabs: copy from this tab, paste into a new tab
+  await page.keyboard.press('v');
+  const rc = at(300, 200); await page.mouse.click(rc.x, rc.y);
+  await page.keyboard.press('Control+c');
+  await page.click('.tab-new');
+  let tabs = await page.evaluate(() => window.uv.tabs.length);
+  check(tabs === 2, `new tab opened (${tabs})`);
+  await stage.click({ position: { x: 5, y: 5 } }); await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+v');
+  const t2 = await page.evaluate(() => window.uv.page.layers[0].children.length);
+  check(t2 === 1, `pasted into the second tab (${t2} shape)`);
+  await page.click('.tab >> nth=0');
+  const t1 = await page.evaluate(() => window.uv.page.layers[0].children.length);
+  check(t1 >= 6 && (await page.evaluate(() => window.uv.tabIndex)) === 0, `back on the first tab with its shapes (${t1})`);
+  await page.screenshot({ path: `${OUT}/05-tabs.png` });
   // reload: autosave restore
   await page.waitForTimeout(1200);
   await page.reload(); await page.waitForTimeout(1200);
-  n = await page.evaluate(() => window.uv.page.layers[0].children.length);
-  check(n >= 5, `autosave restored (${n} shapes)`);
+  n = await page.evaluate(() => window.uv.tabs[0] && window.uv.allTabs()[0].doc.pages[0].layers[0].children.length);
+  tabs = await page.evaluate(() => window.uv.tabs.length);
+  check(n >= 5 && tabs === 2, `autosave restored (${tabs} tabs, ${n} shapes in the first)`);
 } catch (e) { ok = false; console.error(e); }
 check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();
