@@ -294,6 +294,19 @@ export class Editor {
     const l = newLayer(`レイヤー ${this.page.layers.length + 1}`);
     this.page.layers.push(l); this.activeLayerId = l.id; this.commit(); this.emit('doc');
   }
+  /** Move a layer next to another one. `above` is as seen in the layer panel (top = front). */
+  moveLayer(id: string, targetId: string, above: boolean) {
+    if (id === targetId) return;
+    const ls = this.page.layers;
+    const from = ls.findIndex((l) => l.id === id);
+    if (from < 0 || !ls.some((l) => l.id === targetId)) return;
+    const [l] = ls.splice(from, 1);
+    const t = ls.findIndex((x) => x.id === targetId);
+    // the panel lists the front layer first, the list keeps it last
+    ls.splice(above ? t + 1 : t, 0, l);
+    if (ls.findIndex((x) => x.id === id) === from) return;
+    this.commit(); this.emit('doc');
+  }
   deleteLayer(id: string) {
     if (this.page.layers.length <= 1) return;
     this.page.layers = this.page.layers.filter((l) => l.id !== id);

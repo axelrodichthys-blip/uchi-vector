@@ -135,6 +135,10 @@ aside.right { width: 268px; border-left: 1px solid var(--line); padding-bottom: 
 .lrow.dropabove { box-shadow: inset 0 2px 0 var(--sel); }
 .lrow.dropbelow { box-shadow: inset 0 -2px 0 var(--sel); }
 .lrow.dropinto { background: #e4f0fe; }
+.lrow.layerdrop-above { box-shadow: inset 0 3px 0 var(--accent); }
+.lrow.layerdrop-below { box-shadow: inset 0 -3px 0 var(--accent); }
+.lrow.dragging { opacity: .45; }
+.lrow.layer { cursor: grab; }
 .caret { width: 12px; display: inline-flex; color: #8a8a86; flex: none; transition: transform .1s; }
 .caret svg { width: 9px; height: 9px; }
 .caret.closed { transform: rotate(-90deg); }

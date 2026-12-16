@@ -90,6 +90,19 @@ try {
   const path = `${OUT}/export.pdf`;
   await dl.saveAs(path);
   check(true, `PDF downloaded (${dl.suggestedFilename()})`);
+  // layers: drag a layer row to change the stacking order
+  await page.click('button[title="レイヤーを追加"]'); await page.waitForTimeout(100);
+  const layerNames = () => page.evaluate(() => window.uv.page.layers.map((l) => l.name));
+  const lBefore = await layerNames();
+  await page.locator('.lrow.layer', { hasText: lBefore[1] }).dragTo(page.locator('.ltree'), { targetPosition: { x: 40, y: (await page.locator(".ltree").boundingBox()).height - 2 } });
+  await page.waitForTimeout(150);
+  const lAfter = await layerNames();
+  check(lAfter[0] === lBefore[1] && lAfter[1] === lBefore[0], `layer dragged to the back (${lBefore.join(",")} -> ${lAfter.join(",")})`);
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+  check((await layerNames()).join() === lBefore.join(), "undo restores the layer order");
+  await page.evaluate(() => { const u = window.uv; u.deleteLayer(u.page.layers[1].id); u.activeLayerId = u.page.layers[0].id; });
+  await page.waitForTimeout(100);
+
   // tabs: copy from this tab, paste into a new tab
   await page.keyboard.press('v');
   const rc = at(300, 200); await page.mouse.click(rc.x, rc.y);
