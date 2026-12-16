@@ -5,6 +5,8 @@ import { defaultStitch, makeStitches, type HoleKind, type StitchOptions } from '
 import { exportDoc, type ExportOptions } from './files';
 import { h, numField, select, toast } from './dom';
 import { formatLen } from '../model/units';
+import { boundsOf } from '../model/shapes';
+import { DEFAULT_PRINT_NOTE, nextPartNumber, partLabel, scaleCheck, titleBlock } from '../core/annotations';
 
 export function modal(title: string, body: HTMLElement, buttons: { label: string; primary?: boolean; onClick: () => void | boolean }[], onClose?: () => void) {
   const close = () => { wrap.remove(); document.removeEventListener('keydown', key, true); onClose?.(); };
@@ -119,6 +121,44 @@ export function simplifyDialog(ed: Editor) {
   const f = numField({ label: '', unit: () => ed.unit, min: 0.001, onChange: (v) => (tol = v), width: '110px' }); f.set(tol);
   modal('パスを単純化', h('div', {}, row('許容誤差', f.el), h('div', { class: 'dnote' }, '余分なノードを減らします。値を大きくするほど単純になります。')),
     [{ label: 'キャンセル', onClick: () => {} }, { label: 'OK', primary: true, onClick: () => ed.simplify(tol) }]);
+}
+
+// ---------- notes for printed patterns ----------
+const textInput = (value: string, width = '320px') => {
+  const el = h('input', { type: 'text', class: 'itext', value, style: `width:${width}` }) as HTMLInputElement;
+  el.addEventListener('keydown', (e) => e.stopPropagation());
+  return el;
+};
+
+/** Title and printing note at the top-left of the page. */
+export function titleNoteDialog(ed: Editor) {
+  const title = textInput(ed.doc.name ? `${ed.doc.name}` : '型紙');
+  const note = textInput(DEFAULT_PRINT_NOTE, '420px');
+  const ok = () => { ed.insert(titleBlock(ed.page, title.value, note.value)); ed.commit(); };
+  modal('タイトルと印刷の注意を入れる', h('div', {}, row('タイトル', title), row('注意書き', note),
+    h('div', { class: 'dnote' }, 'ページの左上に入ります。入れた後はドラッグで移動、文字はダブルクリックで直せます。注意書きを空にするとタイトルだけになります。')),
+  [{ label: 'キャンセル', onClick: () => {} }, { label: '入れる', primary: true, onClick: ok }]);
+  setTimeout(() => { title.focus(); title.select(); }, 0);
+}
+
+/** 10mm square and 50mm ruler at the bottom-left of the page. */
+export function insertScaleCheck(ed: Editor) {
+  ed.insert(scaleCheck(ed.page)); ed.commit();
+  toast('ページの左下にスケール確認を入れました');
+}
+
+/** Part name and outer size, centred in the selected part. */
+export function partLabelDialog(ed: Editor) {
+  const sel = ed.selectedShapes();
+  const b = boundsOf(sel);
+  if (!sel.length || !b) { toast('名前と寸法を入れるパーツを選択してください'); return; }
+  const name = textInput(`パーツ${nextPartNumber(ed.page)}`, '200px');
+  const size = `横 ${Math.round(b.w * 10) / 10}mm × 縦 ${Math.round(b.h * 10) / 10}mm`;
+  const ok = () => { ed.insert(partLabel(b, name.value || 'パーツ'), true, sel[sel.length - 1].id); ed.commit(); };
+  modal('パーツ名と寸法を入れる', h('div', {}, row('パーツ名', name), row('寸法', size),
+    h('div', { class: 'dnote' }, '寸法は選択中のオブジェクト全体の外寸（線の太さを除く）です。パーツの中央に入ります。')),
+  [{ label: 'キャンセル', onClick: () => {} }, { label: '入れる', primary: true, onClick: ok }]);
+  setTimeout(() => { name.focus(); name.select(); }, 0);
 }
 
 export const SHORTCUTS: [string, string][] = [

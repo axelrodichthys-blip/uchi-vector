@@ -8,7 +8,7 @@ import { formatLen, PAGE_PRESETS, UNIT_LABEL } from '../model/units';
 import { colorField, h, iconButton, numField, select, type NumField } from './dom';
 import { I } from './icons';
 
-export interface InspectorHooks { stitch: () => void; offset: () => void }
+export interface InspectorHooks { stitch: () => void; offset: () => void; titleNote: () => void; scaleCheck: () => void; partLabel: () => void }
 
 export class Inspector {
   private sig = '';
@@ -110,6 +110,10 @@ export class Inspector {
     const scaleChk = h('input', { type: 'checkbox' }) as HTMLInputElement; scaleChk.checked = ed.scaleStroke; scaleChk.onchange = () => (ed.scaleStroke = scaleChk.checked);
     this.section('編集', this.row('矢印キー移動量', nud.el), this.row('表示桁数', prec.el),
       this.row('', h('label', { class: 'chk' }, scaleChk, ' 拡大縮小で線幅も変える')));
+    this.section('型紙の注記',
+      this.row('', h('button', { class: 'btn sm', onclick: () => this.hooks.titleNote() }, 'タイトル・印刷の注意…'),
+        h('button', { class: 'btn sm', onclick: () => this.hooks.scaleCheck() }, 'スケール確認')),
+      h('div', { class: 'ihint' }, 'パーツ名と寸法は、パーツを選ぶと「レザー」欄に出ます。'));
     this.host.append(h('div', { class: 'ihint' }, 'ヒント: 数値欄には「75mm」「7cm+2」「(120-6)/2」のような式を入力できます。矢印キーで増減（Shift で 10 倍）。'));
   }
 
@@ -309,7 +313,8 @@ export class Inspector {
   private leather() {
     this.section('レザー',
       this.row('', h('button', { class: 'btn sm accent', onclick: () => this.hooks.stitch() }, h('span', { html: I.stitch }), ' ステッチ・菱目…'),
-        h('button', { class: 'btn sm', onclick: () => this.hooks.offset() }, h('span', { html: I.offset }), ' オフセット…')));
+        h('button', { class: 'btn sm', onclick: () => this.hooks.offset() }, h('span', { html: I.offset }), ' オフセット…')),
+      this.row('', h('button', { class: 'btn sm', onclick: () => this.hooks.partLabel() }, 'パーツ名と寸法…')));
   }
 }
 

@@ -13,7 +13,7 @@ import { Inspector } from './ui/inspector';
 import { LeftPanel } from './ui/panels';
 import { Rulers } from './ui/rulers';
 import { contextMenu, MenuBar, Toolbar, type Menu, type MenuEntry } from './ui/toolbar';
-import { aboutDialog, ask, exportDialog, offsetDialog, shortcutsDialog, simplifyDialog, stitchDialog } from './ui/dialogs';
+import { aboutDialog, ask, exportDialog, offsetDialog, shortcutsDialog, simplifyDialog, stitchDialog, titleNoteDialog, insertScaleCheck, partLabelDialog } from './ui/dialogs';
 import { autosave, exportDoc, importFile, loadAutosave, NATIVE_EXT, openFile, pickFiles, placeImage, printDoc, saveDoc } from './ui/files';
 import { I } from './ui/icons';
 
@@ -62,6 +62,9 @@ export function startApp(root: HTMLElement) {
     exportDlg: () => exportDialog(ed),
     quickPdf: () => exportDoc(ed, { format: 'pdf', pages: 'all', dpi: 300, textAsPaths: true, selectionOnly: false }),
     stitch: () => stitchDialog(ed, setPreview),
+    titleNote: () => titleNoteDialog(ed),
+    scaleCheck: () => insertScaleCheck(ed),
+    partLabel: () => partLabelDialog(ed),
     offset: () => offsetDialog(ed),
     newDoc: () => { tools.cancel(); ed.newDocument(); },
     closeTab: async (i = ed.tabIndex) => {
@@ -72,7 +75,7 @@ export function startApp(root: HTMLElement) {
   };
 
   const toolbar = new Toolbar(ed, toolbarEl, actions);
-  const inspector = new Inspector(ed, right, { stitch: actions.stitch, offset: actions.offset });
+  const inspector = new Inspector(ed, right, { stitch: actions.stitch, offset: actions.offset, titleNote: actions.titleNote, scaleCheck: actions.scaleCheck, partLabel: actions.partLabel });
   const panel = new LeftPanel(ed, left);
 
   // ---------------------------------------------------------------- menus
@@ -140,6 +143,10 @@ export function startApp(root: HTMLElement) {
     { label: 'レザー', items: [
       { label: 'ステッチ・菱目…', action: actions.stitch, enabled: has },
       { label: 'オフセット（縫い代・ヘリ）…', action: actions.offset, enabled: has },
+      '-',
+      { label: 'タイトルと印刷の注意を入れる…', action: actions.titleNote },
+      { label: 'スケール確認（10mm□・50mm）を入れる', action: actions.scaleCheck },
+      { label: 'パーツ名と寸法を入れる…', action: actions.partLabel, enabled: has },
       '-',
       { label: '寸法線ツール', key: 'M', action: () => ed.setTool('dim') },
     ] },
